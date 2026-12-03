@@ -31,3 +31,84 @@ describe('total likes', () => {
     assert.strictEqual(result, 5)
   })
 })
+
+describe('favorite blog', () => {
+  const listWithOneBlog = [
+    {
+      title: 'Go To Statement Considered Harmful',
+      author: 'Edsger W. Dijkstra',
+      likes: 5
+    }
+  ]
+  const listWithManyBlogs = [
+    { title: 'First', author: 'Author One', likes: 5 },
+    { title: 'Second', author: 'Author Two', likes: 10 },
+    { title: 'Third', author: 'Author One', likes: 7 }
+  ]
+
+  test('of empty list is null', () => {
+    assert.strictEqual(listHelper.favoriteBlog([]), null)
+  })
+
+  test('of a list with one blog returns that blog', () => {
+    assert.deepStrictEqual(listHelper.favoriteBlog(listWithOneBlog), listWithOneBlog[0])
+  })
+
+  test('of a list with many blogs returns the blog with the most likes', () => {
+    assert.deepStrictEqual(listHelper.favoriteBlog(listWithManyBlogs), listWithManyBlogs[1])
+  })
+})
+
+describe('most blogs', () => {
+  const listWithOneBlog = [{ author: 'Author One', likes: 5 }]
+  const listWithManyBlogs = [
+    { author: 'Author One', likes: 5 },
+    { author: 'Author Two', likes: 10 },
+    { author: 'Author One', likes: 7 }
+  ]
+
+  test('of empty list is null', () => {
+    assert.strictEqual(listHelper.mostBlogs([]), null)
+  })
+
+  test('of a list with one blog returns its author and blog count', () => {
+    assert.deepStrictEqual(listHelper.mostBlogs(listWithOneBlog), {
+      author: 'Author One',
+      blogs: 1
+    })
+  })
+
+  test('of a list with many blogs returns the author with the most blogs', () => {
+    assert.deepStrictEqual(listHelper.mostBlogs(listWithManyBlogs), {
+      author: 'Author One',
+      blogs: 2
+    })
+  })
+})
+
+describe('most likes', () => {
+  const listWithOneBlog = [{ author: 'Author One', likes: 5 }]
+  const listWithManyBlogs = [
+    { author: 'Author One', likes: 5 },
+    { author: 'Author Two', likes: 10 },
+    { author: 'Author One', likes: 7 }
+  ]
+
+  test('of empty list is null', () => {
+    assert.strictEqual(listHelper.mostLikes([]), null)
+  })
+
+  test('of a list with one blog returns its author and likes', () => {
+    assert.deepStrictEqual(listHelper.mostLikes(listWithOneBlog), {
+      author: 'Author One',
+      likes: 5
+    })
+  })
+
+  test('of a list with many blogs returns the author with the most likes', () => {
+    assert.deepStrictEqual(listHelper.mostLikes(listWithManyBlogs), {
+      author: 'Author One',
+      likes: 12
+    })
+  })
+})

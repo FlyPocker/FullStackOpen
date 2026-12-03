@@ -9,7 +9,6 @@ const User = require('../models/user')
 const api = supertest(app)
 
 describe('login API', () => {
-  // Przed każdym testem czyścimy bazę i dodajemy jednego użytkownika z jawnym, znanym nam hasłem
   beforeEach(async () => {
     await User.deleteMany({})
 
@@ -26,7 +25,7 @@ describe('login API', () => {
   test('succeeds with correct credentials and returns a token', async () => {
     const loginDetails = {
       username: 'root',
-      password: 'mojetajnehaslo' // Używamy poprawnego jawnego hasła
+      password: 'mojetajnehaslo'
     }
 
     const result = await api
@@ -35,7 +34,6 @@ describe('login API', () => {
       .expect(200)
       .expect('Content-Type', /application\/json/)
 
-    // Sprawdzamy, czy serwer zwrócił nam wygenerowany token
     assert(result.body.token !== undefined)
     assert.strictEqual(result.body.username, 'root')
   })
@@ -43,7 +41,7 @@ describe('login API', () => {
   test('fails with status 401 and proper message for invalid password', async () => {
     const invalidLoginDetails = {
       username: 'root',
-      password: 'zlehaslo123' // Używamy błędnego hasła
+      password: 'zlehaslo123'
     }
 
     const result = await api
@@ -52,7 +50,6 @@ describe('login API', () => {
       .expect(401)
       .expect('Content-Type', /application\/json/)
 
-    // Sprawdzamy, czy API zwróciło odpowiedni komunikat błędu
     assert(result.body.error.includes('nieprawidłowa nazwa użytkownika lub hasło'))
   })
 })

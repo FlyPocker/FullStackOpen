@@ -1,9 +1,8 @@
 const Notification = ({ message, type }) => {
-  if (message === null) {
+  if (!message) {
     return null
   }
-  console.log(type);
-  
+
   return (
     <div className={type}>
       {message}

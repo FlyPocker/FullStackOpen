@@ -8,7 +8,7 @@ const ListElement = ({ person, btnHandler }) => (
 const List = ({ list, btnHandler }) => {
     return(
     <ul>
-        {list.map(number => <ListElement key={number.name} person={number} btnHandler={() => btnHandler(number.id)}/>)}
+        {list.map(number => <ListElement key={number.id} person={number} btnHandler={() => btnHandler(number.id)}/>)}
     </ul>
 )}
 

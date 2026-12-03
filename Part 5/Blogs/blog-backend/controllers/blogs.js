@@ -1,7 +1,5 @@
 const blogsRouter = require('express').Router()
-const { default: blogs } = require('../../bloglist-frontend/src/services/blogs')
 const Blog = require('../models/blog')
-const User = require('../models/user')
 
 blogsRouter.get('/', async (request, response) => {
   const blogs = await Blog.find({}).populate('user', { username: 1, name: 1 })
@@ -10,11 +8,9 @@ blogsRouter.get('/', async (request, response) => {
 
 blogsRouter.post('/', async (request, response) => {
   const body = request.body
-  
-  // ZAMIAST User.findById(body.userId) używamy zweryfikowanego użytkownika z middleware
+
   const user = request.user
 
-  // Jeśli middleware nie znalazł tokena, user jest pusty -> odrzucamy
   if (!user) {
     return response.status(401).json({ error: 'token missing or invalid' })
   }
@@ -34,15 +30,10 @@ blogsRouter.post('/', async (request, response) => {
   response.status(201).json(savedBlog)
 })
 
-// Dodajemy logikę dla zadania 4.23 (Bezpieczne usuwanie)
 blogsRouter.delete('/:id', async (request, response) => {
   const user = request.user
 
   const blog = await Blog.findById(request.params.id)
-  console.log('--- DEBUG DELETE ---')
-  console.log('Czy backend widzi usera (z tokena)?:', user ? user.username : 'BRAK USERA')
-  console.log('ID usera z tokena:', user?.id)
-  console.log('ID autora bloga:', blog?.user?.toString())
   if (!user) {
     return response.status(401).json({ error: 'token missing or invalid' })
   }
@@ -51,8 +42,6 @@ blogsRouter.delete('/:id', async (request, response) => {
     return response.status(204).end()
   }
 
-  // Sprawdzamy czy ID twórcy bloga zgadza się z ID zalogowanego usera z tokena
-  // Używamy .toString(), by porównać same wartości znakowe
   if (blog.user.toString() !== user.id.toString()) {
     return response.status(403).json({ error: 'only the creator can delete blogs' })
   }
@@ -75,13 +64,11 @@ blogsRouter.put('/:id', async (request, response) => {
     blog,
     { new: true }
   ).populate('user', { username: 1, name: 1 })
-  if (updatedBlog){
+  if (updatedBlog) {
     response.json(updatedBlog)
-  }else{
+  } else {
     response.status(404).end()
   }
 })
-
-
 
 module.exports = blogsRouter

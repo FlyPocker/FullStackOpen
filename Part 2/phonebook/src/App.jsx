@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
-import axios from 'axios'
 import List from './components/List'
-import personServise from './services/persons'
+import personService from './services/persons'
 import Notification from './components/Notification'
 
 const PersonForm = ({ values, handlers }) => (
@@ -29,22 +28,17 @@ const App = () => {
   const [eventMessage, setMessage] = useState(['',''])
 
   useEffect(() => {
-    console.log('effect')
-    personServise.getAll()
+    personService.getAll()
       .then(response => {
         setPersons(response.data)
       })
   }, [])
-  console.log('render', persons.length, 'persons')
-  
 
   const handleNameChange = (event) => setNewName(event.target.value)
   const handleNumberChange = (event) => setNewNumber(event.target.value)
   const handleFilterChange = (event) => setFilterName(event.target.value)
   const handleEventMessage = (message, type) =>{
-    console.log(message, type);
     const newMessage = [message, type]
-    console.log(newMessage);
     setMessage(newMessage)
     
     setTimeout(() => {
@@ -55,14 +49,13 @@ const App = () => {
   const addPerson = (event) => {
     event.preventDefault()
     if (persons.some(person => person.name === newName)){
-      alert(`${newName} is already in phonebook`)
       const person = persons.find(person => person.name === newName)
       if (window.confirm(`${person.name} is already added to phonebook, replace the old number with a new one?`)){
         const newPerson = { name: person.name, number: newNumber}
-        personServise.update(person.id, newPerson)
+        personService.update(person.id, newPerson)
           .then(response => {
             setPersons(persons.map(person => person.id === response.data.id ? response.data : person))
-            handleEventMessage(`${newName} number changed`, 'sucess')
+            handleEventMessage(`${newName} number changed`, 'success')
             setNewName('')
             setNewNumber('')
           })
@@ -73,10 +66,10 @@ const App = () => {
       }
     }else{
       const newPerson = { name: newName, number: newNumber}
-      personServise.create(newPerson)
+      personService.create(newPerson)
         .then(response => {
           setPersons(persons.concat(response.data))
-          handleEventMessage(`${newName} added`, 'sucess')
+          handleEventMessage(`${newName} added`, 'success')
           setNewName('')
           setNewNumber('')
         })
@@ -84,10 +77,10 @@ const App = () => {
   }
 
   const deletePerson = (id) => {
-    console.log('delete the number: ', id)
-    if (window.confirm(`Are you sure to delete this note?`)) {
+    const person = persons.find(person => person.id === id)
+    if (person && window.confirm(`Delete ${person.name} ?`)) {
       
-      personServise
+      personService
         .remove(id)
         .then(() => {
           setPersons(persons.filter(person => person.id !== id))

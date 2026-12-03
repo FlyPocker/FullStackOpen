@@ -2,7 +2,16 @@ import { useState } from 'react'
 
 const Header = ({ text }) => <h1>{text}</h1>
 const Button = ({ onClick, text }) => <button onClick={onClick}>{text}</button>
-const TopAnecdote = ({ anecdotes, votes }) => <p>{anecdotes[votes.indexOf(Math.max(...votes))]}</p>
+const TopAnecdote = ({ anecdotes, votes }) => {
+  const maxVotes = Math.max(...votes)
+  const topAnecdote = anecdotes[votes.indexOf(maxVotes)]
+  return (
+    <div>
+      <p>{topAnecdote}</p>
+      <div>has {maxVotes} votes</div>
+    </div>
+  )
+}
 const App = () => {
   const getRandom = (max) => Math.floor(Math.random()*max)
   
@@ -24,7 +33,6 @@ const App = () => {
     newVotes[selected] += 1
     setVotes(newVotes)
   }
-  console.log(votes)
   return (
     <div>
       <Header text='Anecdote of the day'/>

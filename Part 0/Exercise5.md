@@ -20,5 +20,5 @@ sequenceDiagram
     activate server
     server-->>browser: [{content: "", date: "2026-05-03T12:30:41.741Z"}, {content: "ola", date: "2026-05-03T12:40:44.146Z"},…]
     deactivate server
-    Note right of browser: Broser renders the notes
+    Note right of browser: Browser renders the notes
 ```

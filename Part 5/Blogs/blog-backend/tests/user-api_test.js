@@ -30,13 +30,12 @@ describe('when there is initially one user in db', () => {
     const result = await api
       .post('/api/users')
       .send(newUser)
-      .expect(400) // Oczekujemy, że serwer odrzuci to zapytanie
+      .expect(400)
       .expect('Content-Type', /application\/json/)
 
     assert(result.body.error.includes('hasło musi mieć min 3 znaki'))
 
     const usersAtEnd = await User.find({})
-    // Sprawdzamy, czy w bazie NIE pojawił się nowy użytkownik
     assert.strictEqual(usersAtEnd.length, usersAtStart.length)
   })
 })
