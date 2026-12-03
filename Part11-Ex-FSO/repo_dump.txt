@@ -1,0 +1,743 @@
+]633;E;echo "=== GIT TAGS ===";a4bdb547-a74e-4b00-8b1e-00a7e824c614]633;C=== GIT TAGS ===
+
+=== GIT LOG (last 15) ===
+8a492e7 Fix frontend build: force include devDependencies
+7377078 Fixing and first deploy try
+177904e fixing first commit
+000032a first commit
+
+==================== FILE: .dockerignore ====================
+node_modules/
+frontend/node_modules
+.env
+dist/
+==================== FILE: .github/workflows/fly-deploy.yml ====================
+# See https://fly.io/docs/app-guides/continuous-deployment-with-github-actions/
+
+name: Fly Deploy
+on:
+  push:
+    branches:
+      - xmain
+      - xmaster
+jobs:
+  deploy:
+    name: Deploy app
+    runs-on: ubuntu-latest
+    concurrency: deploy-group    # optional: ensure only one action runs at a time
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+==================== FILE: .github/workflows/pipeline.yml ====================
+name: Deployment pipeline
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+
+jobs:
+  deploy-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Test backend
+        run: npm test
+
+      - name: Lint frontend
+        run: npm run lint --prefix frontend
+
+      - name: Test frontend
+        run: npm test --prefix frontend
+
+      - name: Build application
+        run: npm run build
+      - name: Setup Flyctl
+        if: ${{ github.event_name == 'push' }}
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy to Fly.io
+        if: ${{ github.event_name == 'push' }}
+        run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+==================== FILE: .gitignore ====================
+node_modules/
+.env
+dist/
+==================== FILE: Dockerfile ====================
+# syntax = docker/dockerfile:1
+
+# Adjust NODE_VERSION as desired
+ARG NODE_VERSION=24.15.0
+FROM node:${NODE_VERSION}-slim AS base
+
+LABEL fly_launch_runtime="Node.js"
+
+# Node.js app lives here
+WORKDIR /app
+
+# Set production environment
+ENV NODE_ENV="production"
+
+
+# Throw-away build stage to reduce size of final image
+FROM base AS build
+
+# Install packages needed to build node modules
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y build-essential node-gyp pkg-config python-is-python3
+
+# Install node modules
+COPY package-lock.json package.json ./
+RUN npm ci --include=dev
+
+# Copy application code
+COPY . .
+
+# Build application
+RUN npm run build
+
+# Remove development dependencies
+RUN npm prune --omit=dev
+
+
+# Final stage for app image
+FROM base
+
+# Copy built application
+COPY --from=build /app /app
+
+# Start the server by default, this can be overwritten at runtime
+EXPOSE 3000
+CMD [ "npm", "run", "start" ]
+
+==================== FILE: app.js ====================
+const express = require('express')
+const app = express()
+const personsRouter = require('./controllers/persons')
+const cors = require('cors')
+
+app.use(cors())
+app.use(express.static('dist'))
+app.use(express.json())
+
+app.use('/api/numbers', personsRouter) 
+
+const unknownEndpoint = (request, response) => {
+  response.status(404).send({ error: 'unknown endpoint' })
+}
+app.use(unknownEndpoint)
+
+const errorHandler = (error, request, response, next) => {
+  console.error(error.message)
+
+  if (error.name === 'CastError') {
+    return response.status(400).send({ error: 'malformatted id' })
+  } else if (error.name === 'ValidationError') {
+    return response.status(400).json({ error: error.message })
+  }
+
+  next(error)
+}
+app.use(errorHandler)
+
+module.exports = app
+==================== FILE: controllers/persons.js ====================
+const personsRouter = require('express').Router()
+const Number = require('../models/numbers')
+
+personsRouter.get('/', (request, response, next) => {
+  Number.find({}).then(numbers => {
+    response.json(numbers)
+  })
+  .catch(error => next(error))
+})
+
+personsRouter.get('/info', (request, response, next) => {
+  Number.countDocuments({})
+    .then(count => {
+      const currentTime = new Date().toString();
+      response.send(
+        `<div>
+            <p>Phonebook has ${count} numbers</p>
+            <p>${currentTime}</p>
+        </div>`        
+      )
+    })
+    .catch(error => next(error))
+})
+
+personsRouter.get('/:id', (request, response, next) => {
+  Number.findById(request.params.id)
+    .then(number => {
+      if(number) {
+        response.json(number)
+      } else {
+        response.status(404).end()
+      }
+    })
+    .catch(error => next(error))
+})
+
+personsRouter.delete('/:id', (request, response, next) => {
+  Number.findByIdAndDelete(request.params.id)
+    .then(() => {
+      response.status(204).end()
+    })
+    .catch(error => next(error))
+})
+
+personsRouter.post('/', (request, response, next) => {
+  const body = request.body
+  if(!body.name || !body.number) {
+    return response.status(400).json({error: 'name or number is missing'})
+  }
+  Number.findOne({name: body.name}).then(existingNumber => {
+    if(existingNumber) {
+      return response.status(400).json({error: 'name must be unique'})
+    }
+    
+    const number = new Number({
+      name: body.name,
+      number: body.number
+    })
+    
+    number.save().then(savedNumber => {
+      response.status(201).json(savedNumber)
+    })
+    .catch(error => next(error))
+  })
+})
+
+personsRouter.put('/:id', (request, response, next) => {
+  const { name, number } = request.body
+  
+  Number.findByIdAndUpdate(
+    request.params.id, 
+    { name, number }, 
+    { new: true, runValidators: true, context: 'query' }
+  )
+    .then(updatedNote => {
+      if(updatedNote){
+        response.json(updatedNote)
+      } else {
+        response.status(404).end()
+      }
+    })
+    .catch(error => next(error))
+})
+
+module.exports = personsRouter
+==================== FILE: fly.toml ====================
+# fly.toml app configuration file generated for part-11-ex on 2026-09-20T14:22:56+02:00
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'part-11-ex'
+primary_region = 'fra'
+
+[build]
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1
+  memory_mb = 1024
+
+==================== FILE: frontend/.gitignore ====================
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+==================== FILE: frontend/README.md ====================
+# React + Vite
+
+This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+
+Currently, two official plugins are available:
+
+- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
+- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+
+## React Compiler
+
+The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+
+## Expanding the ESLint configuration
+
+If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+
+==================== FILE: frontend/db.json ====================
+{
+  "persons": [
+    {
+      "name": "Arto Hellas",
+      "number": "040-123456",
+      "id": "1"
+    },
+    {
+      "name": "Ada Lovelace",
+      "number": "39-44-5323523",
+      "id": "2"
+    },
+    {
+      "name": "Dan Abramov",
+      "number": "12-43-234345",
+      "id": "3"
+    },
+    {
+      "name": "Mary Poppendieck",
+      "number": "39-23-6423122",
+      "id": "4"
+    },
+    {
+      "name": "a",
+      "number": "a",
+      "id": "1RoMECvV7l4"
+    },
+    {
+      "name": "s",
+      "number": "s",
+      "id": "28zWjL3AUio"
+    },
+    {
+      "name": "teraz",
+      "number": "2344",
+      "id": "loTJmsSEiAo"
+    }
+  ],
+  "$schema": "./node_modules/json-server/schema.json"
+}
+==================== FILE: frontend/eslint.config.js ====================
+import js from '@eslint/js'
+import globals from 'globals'
+import reactHooks from 'eslint-plugin-react-hooks'
+import reactRefresh from 'eslint-plugin-react-refresh'
+import { defineConfig, globalIgnores } from 'eslint/config'
+
+export default defineConfig([
+  globalIgnores(['dist']),
+  {
+    files: ['**/*.{js,jsx}'],
+    extends: [
+      js.configs.recommended,
+      reactHooks.configs.flat.recommended,
+      reactRefresh.configs.vite,
+    ],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: { ecmaFeatures: { jsx: true } },
+    },
+  },
+])
+
+==================== FILE: frontend/index.html ====================
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>phonebook</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+
+==================== FILE: frontend/package.json ====================
+{
+  "name": "phonebook",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint .",
+    "preview": "vite preview",
+    "server": "json-server -p 3001 db.json"
+  },
+  "dependencies": {
+    "axios": "^1.16.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "eslint": "^10.3.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "globals": "^17.6.0",
+    "json-server": "^1.0.0-beta.15",
+    "vite": "^8.0.12"
+  }
+}
+
+==================== FILE: frontend/src/App.jsx ====================
+import { useState, useEffect } from 'react'
+import List from './components/List'
+import personServise from './services/persons'
+import Notification from './components/Notification'
+
+const PersonForm = ({ values, handlers }) => (
+  <form>
+      <div>name: <input value={values[0]} onChange={handlers[0]}/></div>
+      <div>number: <input value={values[1]} onChange={handlers[1]}/></div>
+      <div>
+        <button onClick={handlers[2]} type="submit">add</button>
+      </div>
+  </form>
+)
+
+const Filter = ({ value, handler }) => (
+  <div>
+    filter numbers: <input value={value} onChange={handler}/>
+  </div>
+)
+
+const App = () => {
+  
+  const [persons, setPersons] = useState([])
+  const [newName, setNewName] = useState('')
+  const [newNumber, setNewNumber] = useState('')
+  const [filterName, setFilterName] = useState('')
+  const [eventMessage, setMessage] = useState(['',''])
+
+  useEffect(() => {
+    console.log('effect')
+    personServise.getAll()
+      .then(response => {
+        setPersons(response.data)
+      })
+  }, [])
+  console.log('render', persons.length, 'persons')
+  
+
+  const handleNameChange = (event) => setNewName(event.target.value)
+  const handleNumberChange = (event) => setNewNumber(event.target.value)
+  const handleFilterChange = (event) => setFilterName(event.target.value)
+  const handleEventMessage = (message, type) =>{
+    console.log(message, type);
+    const newMessage = [message, type]
+    console.log(newMessage);
+    setMessage(newMessage)
+    
+    setTimeout(() => {
+      setMessage(['',''])
+    }, 5000)
+  }
+
+  const addPerson = (event) => {
+    event.preventDefault()
+    if (persons.some(person => person.name === newName)){
+      alert(`${newName} is already in phonebook`)
+      const person = persons.find(person => person.name === newName)
+      if (window.confirm(`${person.name} is already added to phonebook, replace the old number with a new one?`)){
+        const newPerson = { name: person.name, number: newNumber}
+        personServise.update(person.id, newPerson)
+          .then(response => {
+            setPersons(persons.map(person => person.id === response.data.id ? response.data : person))
+            handleEventMessage(`${newName} number changed`, 'sucess')
+            setNewName('')
+            setNewNumber('')
+          })
+          .catch(() => {
+            handleEventMessage(`${newName} was already removed from server`, 'error') // !!! blad error validation koliduje z errorem usunientego juz numeru, prawdopodobnie nalezy stworzyc rozne obslugi bledow tu
+            setPersons(persons.filter((n)=>n.id !== person.id))
+          })
+      }
+    }else{
+      const newPerson = { name: newName, number: newNumber}
+      personServise.create(newPerson)
+        .then(response => {
+          setPersons(persons.concat(response.data))
+          handleEventMessage(`${newName} added`, 'sucess')
+          setNewName('')
+          setNewNumber('')
+        })
+        .catch((error) => {
+          handleEventMessage(error.response.data.error, 'error')
+        })
+    }
+  }
+
+  const deletePerson = (id) => {
+    console.log('delete the number: ', id)
+    if (window.confirm(`Are you sure to delete this note?`)) {
+      
+      personServise
+        .remove(id)
+        .then(() => {
+          setPersons(persons.filter(person => person.id !== id))
+        })
+        .catch(() => {
+          alert(`number was already deleted`)
+          setPersons(persons.filter(person => person.id !== id))
+        })
+    }
+  }
+  
+  const personsToShow = persons.filter(person => person.name.toLowerCase().includes(filterName.toLowerCase()))
+  
+  return (
+    <div>
+      <h1>Phonebook</h1>
+      <h2>Add new number</h2>
+      <Notification message={eventMessage[0]} type={eventMessage[1]}/>
+      <PersonForm values={[newName,newNumber]} handlers={[handleNameChange,handleNumberChange,addPerson]}/>
+      <h2>Numbers</h2>
+      <Filter value={filterName} handler={handleFilterChange}/>
+      <List list={personsToShow} btnHandler={deletePerson}/>
+    </div>
+  )
+}
+
+export default App
+==================== FILE: frontend/src/components/List.jsx ====================
+const ListElement = ({ person, btnHandler }) => (
+    <li>
+        {person.name}: {person.number}
+        <button onClick={btnHandler}>delete</button>
+    </li>
+)
+
+const List = ({ list, btnHandler }) => {
+    return(
+    <ul>
+        {list.map(number => <ListElement key={number.name} person={number} btnHandler={() => btnHandler(number.id)}/>)}
+    </ul>
+)}
+
+export default List
+==================== FILE: frontend/src/components/Notification.jsx ====================
+const Notification = ({ message, type }) => {
+  if (message === null) {
+    return null
+  }
+  console.log(type);
+  
+  return (
+    <div className={type}>
+      {message}
+    </div>
+  )
+}
+
+export default Notification
+==================== FILE: frontend/src/index.css ====================
+.error {
+  color: red;
+  background: lightgrey;
+  font-size: 20px;
+  border-style: solid;
+  border-radius: 5px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.sucess {
+  color: green;
+  background: lightgrey;
+  font-size: 20px;
+  border-style: solid;
+  border-radius: 5px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+==================== FILE: frontend/src/main.jsx ====================
+import ReactDOM from 'react-dom/client'
+import App from './App'
+import './index.css'
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <App/>
+)
+==================== FILE: frontend/src/services/persons.js ====================
+import axios from 'axios'
+const baseUrl = '/api/numbers'
+
+const getAll = () => {
+  return axios.get(baseUrl)
+}
+
+const create = newObject => {
+  return axios.post(baseUrl, newObject)
+}
+
+const update = (id, newObject) => {
+  return axios.put(`${baseUrl}/${id}`, newObject)
+}
+
+const remove = (id) => {
+  const request = axios.delete(`${baseUrl}/${id}`)
+  return request.then(response => response.data)
+}
+
+export default { 
+  getAll: getAll, 
+  create: create, 
+  update: update,
+  remove: remove
+}
+==================== FILE: frontend/tests/frontend.test.js ====================
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+test('frontend test suite is wired', () => {
+  assert.equal(typeof document, 'undefined')
+})
+==================== FILE: frontend/vite.config.js ====================
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+  build: {
+    outDir: '../dist',
+    emptyOutDir: true,
+  },
+  server: {
+    proxy: {
+      '/api':{
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      }
+    }
+  }
+})
+
+==================== FILE: index.js ====================
+const app = require('./app')
+
+const PORT = process.env.PORT || 3001
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`)
+})
+==================== FILE: models/numbers.js ====================
+const mongoose = require('mongoose')
+
+// Tutaj wstawiasz swój string połączenia (ten z MongoDB Atlas)
+const url = process.env.MONGODB_URI 
+
+mongoose.set('strictQuery', false)
+mongoose.connect(url, { family: 4 })
+  .then(result => {
+    console.log('connected to MongoDB')
+  })
+  .catch(error => {
+    console.log('error connecting to MongoDB:', error.message)
+  })
+
+// Definicja schematu
+const numberSchema = new mongoose.Schema({
+  name: { type: String, minlength: 3, required: true, unique: true },
+  number: { type: String, minlength: 8, required: true }
+})
+
+// Konwersja na format, który przyda się później (usuwa _id i __v)
+numberSchema.set('toJSON', {
+  transform: (document, returnedObject) => {
+    returnedObject.id = returnedObject._id.toString()
+    delete returnedObject._id
+    delete returnedObject.__v
+  }
+})
+
+// Eksportujemy model
+module.exports = mongoose.model('Number', numberSchema)
+==================== FILE: package.json ====================
+{
+  "name": "phonebook",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "node --test tests/*.test.js",
+    "lint": "eslint .",
+    "build": "npm install --include=dev --prefix frontend && npm --prefix frontend run build"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "mongoose": "^9.7.4",
+    "morgan": "^1.10.1",
+    "nodemon": "^3.1.14"
+  },
+  "devDependencies": {
+    "@flydotio/dockerfile": "^0.7.10"
+  }
+}
+
+==================== FILE: tests/backend.test.js ====================
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+
+test('backend application files are present', () => {
+  assert.equal(fs.existsSync('app.js'), true)
+  assert.equal(fs.existsSync('controllers/persons.js'), true)
+})

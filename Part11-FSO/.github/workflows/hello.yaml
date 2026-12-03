@@ -1,0 +1,19 @@
+name: Periodic Hello
+
+on:
+  workflow_dispatch:
+
+jobs:
+  health_check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping endpoint
+        run: curl --fail https://project1.fly.dev/health2
+      - name: Notify Discord on Failure
+        if: ${{ failure() }}
+        uses: sarisia/actions-status-discord@v1
+        with:
+          webhook: ${{ secrets.DISCORD_WEBHOOK }}
+          title: 'Periodic Health Check Failed!'
+          description: 'The health check endpoint returned an error or is unreachable.'
+          color: '#FF0000'
